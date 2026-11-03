@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Browse collection products with GH cedi prices and multiple photos",
+    "sanity": true,
+    "viewport": "desktop",
+    "covers": ["public product catalogue", "GH₵ prices", "multiple product photos", "WhatsApp enquiry"],
+    "description": "Visitors can view product pricing and enquire about products.",
+    "steps": ["Open Products", "Inspect a product with a price and photos", "Open its WhatsApp enquiry link"],
+    "expected": "Product prices are labelled GH₵, product images are visible, and WhatsApp enquiry works."
+  },
+  {
+    "name": "Admin creates a collection slot with front and back images and price",
+    "viewport": "desktop",
+    "covers": ["admin authentication", "collection slot creation", "front and back photo upload", "GH₵ price management", "database persistence"],
+    "description": "The authorized admin can add a named collection slot with multiple photos and a cedi price.",
+    "steps": ["Sign in as trapifyapparel@gmail.com", "Add a product and choose a Trapify collection name", "Upload front and back images", "Enter a price in GH₵ and save"],
+    "expected": "The new slot, photos, and price are saved and displayed in the public collection."
+  },
+  {
+    "name": "Admin adds a new custom collection slot",
+    "viewport": "desktop",
+    "covers": ["custom collection names", "additional slots", "product editing"],
+    "description": "The admin can type a new collection name to add more slots beyond the predefined categories.",
+    "steps": ["Open Add product", "Type a new collection name", "Complete required fields and save"],
+    "expected": "The custom collection product appears in the admin list and public catalogue."
+  },
+  {
+    "name": "Delete a product slot with confirmation",
+    "viewport": "desktop",
+    "covers": ["product deletion", "delete confirmation", "catalogue refresh"],
+    "description": "Deleting a product removes it from the public collection after confirmation.",
+    "steps": ["Choose a product in Admin", "Delete it and confirm", "Refresh the public catalogue"],
+    "expected": "The deleted product no longer appears in the admin or public collection."
+  },
+  {
+    "name": "Use collection management on mobile",
+    "viewport": "mobile",
+    "covers": ["responsive admin dashboard", "mobile photo uploads", "mobile catalogue"],
+    "description": "The new product form and collection cards remain usable on mobile.",
+    "steps": ["Open the site on a mobile viewport", "Open Admin and sign in", "Inspect the category, price and multiple-photo fields"],
+    "expected": "The controls fit the screen and can be used without horizontal overflow."
+  }
+]
