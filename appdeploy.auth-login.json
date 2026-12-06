@@ -1,0 +1,16 @@
+{
+  "methods": [
+    "email"
+  ],
+  "headline": "Trapify Apparel Admin",
+  "subtitle": "Sign in with your email and password to manage the Trapify product catalogue.",
+  "style": {
+    "mode": "dark",
+    "accentColor": "#f32932",
+    "backgroundColor": "#090909",
+    "panelColor": "#151515",
+    "textColor": "#f7f5f1",
+    "fontFamily": "DM Sans, system-ui, sans-serif",
+    "borderRadius": 8
+  }
+}

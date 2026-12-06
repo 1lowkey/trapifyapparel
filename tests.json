@@ -1,0 +1,97 @@
+[
+  {
+    "name": "Product images automatically alternate between front and back",
+    "sanity": true,
+    "viewport": "mobile",
+    "covers": [
+      "automatic product front and back image rotation",
+      "no manual front/back tabs or tap controls",
+      "product card shows name price and add to cart only"
+    ],
+    "description": "Product cards cycle between the first and second uploaded images automatically while keeping the collection layout clean.",
+    "steps": [
+      "Open the public storefront and scroll to Product Collection",
+      "Observe a product card for several seconds",
+      "Wait for the product image to change to its second view"
+    ],
+    "expected": "The first image displays initially and automatically changes to the second image after a short interval; there are no front/back tabs or manual image controls, and the card shows only the product name, price and Add to cart action."
+  },
+  {
+    "name": "Add to cart opens standalone checkout and completes a Paystack test payment",
+    "viewport": "desktop",
+    "covers": [
+      "add to cart navigates to standalone checkout route",
+      "six standard sizes",
+      "product colour selection",
+      "required customer email and delivery details",
+      "Paystack Test Mode transaction initialization",
+      "server-side amount and reference verification before marking an order paid"
+    ],
+    "description": "A shopper selects product variants, enters customer and delivery details, completes a Paystack test transaction and returns to a verified order confirmation.",
+    "steps": [
+      "Open the storefront and choose an in-stock product",
+      "Tap Add to cart and choose a size and colour",
+      "Enter name, phone, email, region, city and delivery address",
+      "Submit the order and confirm the browser redirects to Paystack Test Mode",
+      "Complete a successful Paystack test transaction and return to the checkout page"
+    ],
+    "expected": "Checkout offers Small (S), Medium (M), Large (L), Extra Large (XL), Extra Extra Large (XXL) and Extra Extra Extra Large (3XL / XXXL). It uses test credentials only, and the order is marked Paid only after the backend verifies the successful GHS amount and transaction reference."
+  },
+  {
+    "name": "Customer can review and edit cart quantities before checkout",
+    "viewport": "mobile",
+    "covers": [
+      "cart quantity adjustment",
+      "remove cart item",
+      "checkout route from cart drawer"
+    ],
+    "description": "A shopper can adjust or remove items in the cart and proceed to the same standalone checkout page.",
+    "steps": [
+      "Add a product to the cart",
+      "Open Cart from the storefront navigation",
+      "Change the item quantity or remove it",
+      "Continue to checkout"
+    ],
+    "expected": "The cart subtotal updates correctly and Continue to checkout opens /checkout with the remaining cart items."
+  },
+  {
+    "name": "Customers can look up orders using either phone number or reference",
+    "viewport": "mobile",
+    "covers": [
+      "customer order lookup by phone number alone",
+      "customer order lookup by order reference alone",
+      "multiple order history results for phone lookup",
+      "customer-visible order progress",
+      "delivered confirmation shown to customer"
+    ],
+    "description": "A customer can enter either the checkout phone number or one order reference, without being required to provide both, and can view matching order statuses.",
+    "steps": [
+      "Open /order-status",
+      "Enter only the checkout phone number and submit; review the matching order history",
+      "Clear the phone field, enter only a valid order reference and submit",
+      "Review the matching order status and delivery progress"
+    ],
+    "expected": "Phone-only lookup returns the customer's matching orders in newest-first order; reference-only lookup returns the matching order. Both show the latest status and progress through Received, Processing, On the way and Delivered."
+  },
+  {
+    "name": "Admin can update order status and delete an order with confirmation",
+    "viewport": "desktop",
+    "covers": [
+      "compact collapsed admin order list",
+      "expand order to view customer and delivery details",
+      "Firebase-authenticated order status update",
+      "customer-visible order status persistence",
+      "Firebase-authenticated order deletion",
+      "destructive action confirmation"
+    ],
+    "description": "An authorised admin can update an order's delivery status, which is saved for customer lookup, and can delete a mistaken order only after confirming.",
+    "steps": [
+      "Sign in at /admin-login with the authorised admin account",
+      "Open Customer orders and expand an order",
+      "Change the status to On the way and save it",
+      "Refresh the orders list and confirm the status remains On the way",
+      "Choose Delete order and cancel the browser confirmation; verify the order remains"
+    ],
+    "expected": "The updated status is saved in Firebase and appears in the admin list and customer lookup. Cancelling deletion keeps the order."
+  }
+]
