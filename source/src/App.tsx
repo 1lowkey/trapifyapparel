@@ -1,41 +1,68 @@
 import { ArrowUpRight, Instagram, Mail, Menu, Phone, X, ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Package, LogOut, Upload, ShieldCheck, ShoppingBag, Minus } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import emailjs from '@emailjs/browser';
-import { api } from '@appdeploy/client';
-import { initializeApp } from 'firebase/app';
-import { getAuth, onAuthStateChanged, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut as firebaseSignOut } from 'firebase/auth';
+import { createClient } from '@supabase/supabase-js';
 
-const firebaseConfig = {
-  apiKey: 'AIzaSyCaje6ucfoHd1H_fhg7ikrraF7WuutW78k',
-  authDomain: 'trapify-apparel.firebaseapp.com',
-  projectId: 'trapify-apparel',
-  storageBucket: 'trapify-apparel.firebasestorage.app',
-  messagingSenderId: '71864581205',
-  appId: '1:71864581205:web:66ef9234d43461c3c9e8dc',
-  measurementId: 'G-L6J87D8HC9',
-};
-
-const firebaseApp = initializeApp(firebaseConfig);
-const firebaseAuth = getAuth(firebaseApp);
+const SUPABASE_URL = 'https://hxtscjaoehfqcsdpvsee.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_xWBbEWN33oYao2tWJj6R6w_2NG_Q3Dx';
+const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const ADMIN_EMAIL = 'trapifyapparel@gmail.com';
-const firebaseIdToken = async () => {
-  const user = firebaseAuth.currentUser;
-  if (!user) throw new Error('Please sign in to manage the store.');
-  return user.getIdToken();
+const getRecoveryRedirectUrl = () => window.location.origin + '/admin-login?recovery=1';
+
+const cleanApiPath = (url: string) => url.startsWith('/api') ? url.slice(4) : url;
+const request = async (path: string, method = 'GET', body?: Record<string, unknown>) => {
+  const { data: { session } } = await supabase.auth.getSession();
+  const headers: Record<string, string> = {
+    apikey: SUPABASE_PUBLISHABLE_KEY,
+    'Content-Type': 'application/json',
+  };
+  if (session?.access_token) headers.Authorization = 'Bearer ' + session.access_token;
+  const response = await fetch(SUPABASE_URL + '/functions/v1/trapify-api' + path, {
+    method,
+    headers,
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || 'The request could not be completed.') as Error & { response?: { data?: unknown } };
+    error.response = { data };
+    throw error;
+  }
+  return { data };
+};
+const api = {
+  get: (url: string) => request(cleanApiPath(url)),
+  post: (url: string, body: Record<string, unknown> = {}) => request(cleanApiPath(url), 'POST', body),
 };
 const adminApi = {
-  get: async (url: string) => api.post(url + '/list', { firebaseIdToken: await firebaseIdToken() }),
-  post: async (url: string, data: Record<string, unknown> = {}) => api.post(url, { ...data, firebaseIdToken: await firebaseIdToken() }),
-  put: async (url: string, data: Record<string, unknown> = {}) => api.put(url, { ...data, firebaseIdToken: await firebaseIdToken() }),
-  delete: async (url: string) => api.delete(url, { data: { firebaseIdToken: await firebaseIdToken() } }),
+  get: (url: string) => api.post(cleanApiPath(url) + '/list'),
+  post: (url: string, body: Record<string, unknown> = {}) => request(cleanApiPath(url), 'POST', body),
+  put: (url: string, body: Record<string, unknown> = {}) => request(cleanApiPath(url), 'PUT', body),
+  delete: (url: string) => request(cleanApiPath(url), 'DELETE'),
 };
 
-type Product = { id: string; name: string; description: string; category: string; sizes: string[]; colours: string[]; stockStatus: 'In stock' | 'Out of stock' | 'Coming soon'; images: string[]; imageUrls?: string[]; price: number };
+type Product = { id: string; name: string; description: string; category: string; sizes: string[]; colours: string[]; stockStatus: 'In stock' | 'Out of stock'; images: string[]; imageUrls?: string[]; price: number };
+const normalizeAdminProduct = (value: Record<string, any>): Product => {
+  const images = Array.isArray(value.images) ? value.images.filter((item: unknown): item is string => typeof item === 'string') : [];
+  const imageUrls = Array.isArray(value.imageUrls) ? value.imageUrls.filter((item: unknown): item is string => typeof item === 'string') : images;
+  return {
+    id: String(value.id || ''),
+    name: String(value.name || ''),
+    description: String(value.description || ''),
+    category: String(value.category || ''),
+    sizes: Array.isArray(value.sizes) ? value.sizes : [],
+    colours: Array.isArray(value.colours) ? value.colours : [],
+    stockStatus: value.stockStatus || value.stock_status || 'In stock',
+    images: images.length ? images : imageUrls,
+    imageUrls,
+    price: Number(value.price || 0),
+  };
+};
 type GalleryPhoto = { id?: string; src: string; title: string; category: string; image?: string; imageUrl?: string; sortOrder?: number };
 type CartItem = { key: string; productId: string; name: string; price: number; size: string; colour: string; image: string; quantity: number; sizes?: string[]; colours?: string[] };
 type StoreOrder = {
   id: string;
   orderReference: string;
+  paymentReference?: string;
   customer: { name: string; phone: string; email?: string };
   delivery: { region: string; city: string; address: string; instructions?: string };
   items: Array<{ name: string; size: string; colour: string; quantity: number; unitPrice: number; lineTotal: number }>;
@@ -48,8 +75,8 @@ type StoreOrder = {
 const instagram = 'https://www.instagram.com/trapify_apparel?mdxt=MXhlNWVnZmlhc3d3NQ==';
 const tiktok = 'https://www.tiktok.com/@trapify.apparel?_r=1&_t=ZS-9AiYZzMiBRn';
 const whatsapp = 'https://wa.me/233540912850';
-const STANDARD_SIZES = ['S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
-const STANDARD_SIZE_LABELS: Record<string, string> = { S: 'Small', M: 'Medium', L: 'Large', XL: 'Extra Large', XXL: 'Extra Extra Large', XXXL: 'Extra Extra Extra Large (3XL)' };
+const STANDARD_SIZES = ['S', 'M', 'L', 'XL', 'XXL', '3XL'];
+const STANDARD_SIZE_LABELS: Record<string, string> = { S: 'Small', M: 'Medium', L: 'Large', XL: 'Extra Large', XXL: 'Extra Extra Large', '3XL': 'Extra Extra Extra Large (3XL)' };
 const ORDER_STATUS_OPTIONS = ['Received', 'Processing', 'On the way', 'Delivered'];
 const ORDER_STATUS_MESSAGES: Record<string, string> = { Received: 'Your order has been placed and received by Trapify.', Processing: 'Your order is being prepared.', 'On the way': 'Your order has been dispatched and is on its way to you.', Delivered: 'Your order has been delivered. Thank you for shopping with Trapify.' };
 
@@ -63,7 +90,7 @@ function App() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [paymentVerifying, setPaymentVerifying] = useState(false);
-  const [checkoutResult, setCheckoutResult] = useState<{ orderReference: string; subtotal: number; orderStatus: string; paymentStatus: string } | null>(null);
+  const [checkoutResult, setCheckoutResult] = useState<{ orderReference: string; paymentReference: string; subtotal: number; orderStatus: string; paymentStatus: string } | null>(null);
   const [notificationMessage, setNotificationMessage] = useState('');
   const [orderLookupPhone, setOrderLookupPhone] = useState('');
   const [orderLookupReference, setOrderLookupReference] = useState('');
@@ -78,7 +105,6 @@ function App() {
   const [cart, setCart] = useState<CartItem[]>(() => {
     try { return JSON.parse(localStorage.getItem('trapify-cart-v1') || '[]') as CartItem[]; } catch { return []; }
   });
-  const [selectedVariants, setSelectedVariants] = useState<Record<string, { size: string; colour: string }>>({});
   const [activePhoto, setActivePhoto] = useState<{ src: string; title: string; index: number; category: string } | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhoto[]>([]);
@@ -93,6 +119,9 @@ function App() {
   const [adminSession, setAdminSession] = useState('');
   const [username, setUsername] = useState(ADMIN_EMAIL);
   const [password, setPassword] = useState('');
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [adminLoading, setAdminLoading] = useState(false);
   const [notice, setNotice] = useState('');
@@ -103,8 +132,21 @@ function App() {
   const loadGallery = async (admin = false) => {
     try {
       const result = admin ? await adminApi.get('/api/admin/gallery') : await api.get('/api/gallery');
-      const items = (result.data.photos || []) as Array<{ id: string; title: string; image: string; imageUrl: string; sortOrder: number }>;
-      setGalleryPhotos(items.length ? items.map((p) => ({ id: p.id, src: p.imageUrl || '', image: p.image, imageUrl: p.imageUrl, title: p.title, category: 'TRAPIFY APPAREL GALLERY', sortOrder: p.sortOrder })) : admin ? [] : [
+      const items = (result.data.photos || []) as Array<Record<string, any>>;
+      const normalized = items.map((p) => {
+        const imageUrl = [p.imageUrl, p.image_url, p.image, p.mediaUrl, p.media_url, p.url, p.src]
+          .find((value) => typeof value === 'string' && value.trim().length > 0) || '';
+        return {
+          id: p.id ? String(p.id) : undefined,
+          src: imageUrl,
+          image: imageUrl,
+          imageUrl,
+          title: String(p.title || p.caption || 'Trapify Apparel Gallery'),
+          category: 'TRAPIFY APPAREL GALLERY',
+          sortOrder: Number(p.sortOrder ?? p.sort_order ?? p.position ?? 0),
+        } as GalleryPhoto;
+      });
+      setGalleryPhotos(normalized.length ? normalized : admin ? [] : [
         { src: '/resources/trapify-gallery-1.jpeg', title: 'Trapify Apparel Gallery 1 — Front & Back Tee', category: 'TRAPIFY APPAREL GALLERY' },
         { src: '/resources/trapify-gallery-2.jpeg', title: 'Trapify Apparel Gallery 2 — Black Tee Outdoors', category: 'TRAPIFY APPAREL GALLERY' },
         { src: '/resources/trapify-gallery-3.jpeg', title: 'Trapify Apparel Gallery 3 — Tee Collection Display', category: 'TRAPIFY APPAREL GALLERY' },
@@ -131,7 +173,28 @@ function App() {
   const loadOrders = async () => {
     try {
       const result = await adminApi.get('/api/admin/orders');
-      setOrders((result.data.orders || []) as StoreOrder[]);
+      const rows = (result.data.orders || []) as Array<Record<string, any>>;
+      setOrders(rows.map((row) => ({
+        id: String(row.id || ''),
+        orderReference: String(row.order_reference || row.orderReference || ''),
+        paymentReference: String(row.payment_reference || row.paystack_reference || row.paymentReference || ''),
+        customer: row.customer || {
+          name: String(row.customer_name || ''),
+          phone: String(row.phone || ''),
+          email: String(row.email || ''),
+        },
+        delivery: row.delivery || {
+          region: '',
+          city: '',
+          address: String(row.delivery_address || ''),
+          instructions: '',
+        },
+        items: Array.isArray(row.items) ? row.items : [],
+        subtotal: Number(row.subtotal ?? row.total ?? 0),
+        paymentStatus: String(row.payment_status || row.paymentStatus || ''),
+        orderStatus: String(row.order_status || row.status || 'Received'),
+        createdAt: String(row.created_at || row.createdAt || ''),
+      })));
     } catch {
       setNotice('Customer orders could not be loaded. Please try again.');
     }
@@ -217,15 +280,6 @@ function App() {
       const payment = await api.post('/api/payments/paystack/initialize', { checkoutSessionId: result.data.checkoutSessionId });
       setNotificationMessage('Your cart is saved. Complete payment securely to place your order.');
       window.location.assign(payment.data.authorizationUrl);
-      return;
-      setCheckoutResult({
-        orderReference: result.data.orderReference,
-        subtotal: Number(result.data.subtotal || 0),
-        orderStatus: result.data.orderStatus || 'Received',
-      });
-      setCart([]);
-      setCheckoutOpen(false);
-      setNotice('');
     } catch (e) {
       const message = (e as { response?: { data?: { error?: string } } }).response?.data?.error;
       setNotice(message || 'Your order could not be submitted. Your cart is still saved; please try again.');
@@ -245,33 +299,23 @@ function App() {
       paymentReturnHandled.current = true;
       setPaymentVerifying(true);
       api.post('/api/payments/paystack/verify', { reference })
-        .then(async ({ data }) => {
+        .then(({ data }) => {
           if (!data.verified) throw new Error('Paystack has not confirmed this payment. Please try again or contact Trapify.');
-          let notificationSent = false;
-          try {
-            await emailjs.send('service_7pyvpcm', 'template_47rfybc', {
-              order_reference: data.orderReference,
-              customer_name: data.customer?.name || '',
-              customer_phone: data.customer?.phone || '',
-              customer_email: data.customer?.email || 'Not provided',
-              delivery_region: data.delivery?.region || '',
-              delivery_city: data.delivery?.city || '',
-              delivery_address: data.delivery?.address || '',
-              delivery_instructions: data.delivery?.instructions || 'None',
-              order_items: (data.items || []).map((item: { name: string; size: string; colour: string; quantity: number; lineTotal: number }) => `${item.name} | Size: ${item.size || 'N/A'} | Colour: ${item.colour || 'N/A'} | Qty: ${item.quantity} | GH₵ ${Number(item.lineTotal || 0).toFixed(2)}`).join('\\n'),
-              order_total: `GH₵ ${Number(data.subtotal || 0).toFixed(2)}`,
-              order_status: data.orderStatus || 'Received',
-              payment_status: 'Paid — Paystack Live Mode',
-            }, { publicKey: '2OSweHw4B3QJPl3Jf' });
-            notificationSent = true;
-          } catch (emailError) {
-            console.error('Trapify paid-order notification failed:', emailError);
-          }
-          setCheckoutResult({ orderReference: data.orderReference, subtotal: Number(data.subtotal || 0), orderStatus: data.orderStatus || 'Received', paymentStatus: 'Paid' });
+          const order = data.order || data;
+          const orderReference = String(order.order_reference || order.orderReference || data.orderReference || '');
+          const paymentReference = String(order.payment_reference || order.paystack_reference || order.paymentReference || data.paymentReference || reference);
+          const notificationSent = data.emailNotification?.sent === true;
+          setCheckoutResult({
+            orderReference,
+            paymentReference,
+            subtotal: Number(order.subtotal ?? data.subtotal ?? 0),
+            orderStatus: String(order.order_status || order.orderStatus || data.orderStatus || 'Received'),
+            paymentStatus: String(order.payment_status || order.paymentStatus || 'Paid'),
+          });
           setCart([]);
           setNotificationMessage(notificationSent
             ? 'Payment confirmed. Trapify has been notified of your paid order.'
-            : 'Payment confirmed. Your paid order is saved; the email notification could not be sent.');
+            : 'Payment confirmed. Your order is saved, but the email notification could not be sent.');
           window.history.replaceState({}, '', '/checkout');
         })
         .catch((e) => {
@@ -305,16 +349,23 @@ function App() {
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(firebaseAuth, (user) => {
-      if (user?.email?.toLowerCase() === ADMIN_EMAIL && user.emailVerified) setAdminSession(user.email);
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      const user = session?.user;
+      if (event === 'PASSWORD_RECOVERY') {
+        setRecoveryMode(true);
+        setAdminSession('');
+        setNotice('Choose a new password for your Trapify admin account.');
+        return;
+      }
+      if (user?.email?.toLowerCase() === ADMIN_EMAIL && user.email_confirmed_at) setAdminSession(user.email);
       else setAdminSession('');
     });
-    return unsubscribe;
+    return () => subscription.unsubscribe();
   }, []);
   useEffect(() => {
     if (!adminMode || !adminSession) return;
     setAdminLoading(true);
-    Promise.all([adminApi.get('/api/admin/products'), loadGallery(true), loadOrders()]).then(([r]) => setProducts(r.data.products || [])).catch(() => setNotice('Could not load admin data. Please sign in again.')).finally(() => setAdminLoading(false));
+    Promise.all([adminApi.get('/api/admin/products'), loadGallery(true), loadOrders()]).then(([r]) => setProducts((r.data.products || []).map(normalizeAdminProduct))).catch(() => setNotice('Could not load admin data. Please sign in again.')).finally(() => setAdminLoading(false));
   }, [adminMode, adminSession]);
   const openPhoto = (photo: typeof allPhotos[number]) => setActivePhoto({ ...photo, index: allPhotos.findIndex((item) => item.src === photo.src) });
   const selectedLightboxProduct = productLightbox ? products.find((product) => product.id === productLightbox.productId) : null;
@@ -328,8 +379,8 @@ function App() {
   const uploadGalleryFile = async (file: File) => {
     if (!file.type.startsWith('image/') || file.size > 5 * 1024 * 1024) throw new Error('Choose an image no larger than 5 MB.');
     const base64 = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1] || ''); reader.onerror = () => reject(new Error('Could not read photo.')); reader.readAsDataURL(file); });
-    const uploaded = await adminApi.post('/api/admin/uploads', { filename: file.name, contentType: file.type, base64 });
-    return uploaded.data.path as string;
+    const uploaded = await adminApi.post('/api/admin/uploads', { filename: file.name, contentType: file.type, base64, bucket: 'gallery-media' });
+    return uploaded.data.url as string;
   };
   const saveGallerySlot = async () => {
     if (!galleryFile) { setNotice('Choose a photo first.'); return; }
@@ -346,39 +397,6 @@ function App() {
     if (!photo.id || !window.confirm('Delete gallery slot "' + photo.title + '"? This cannot be undone.')) return;
     setGallerySaving(true); try { await adminApi.delete('/api/admin/gallery/' + encodeURIComponent(photo.id)); await loadGallery(true); await loadGallery(false); setNotice('Gallery slot deleted.'); } catch { setNotice('Could not delete gallery slot.'); } finally { setGallerySaving(false); }
   };
-  const migrateFirebaseRecords = async () => {
-    if (!window.confirm('Copy the existing products and gallery records to Firebase Firestore? Your AppDeploy records and Cloudinary images will be kept.')) return;
-    setBusy(true);
-    setNotice('Connecting to Firebase and copying your product and gallery records. Keep this page open.');
-    try {
-      const result = await adminApi.post('/api/admin/migrate-firebase');
-      const summary = result.data || {};
-      if (!summary.verified) throw new Error('The Firestore copy could not be fully verified.');
-      setNotice(
-        'Firebase copy verified: ' + summary.verifiedProducts + ' product(s) and ' +
-        summary.verifiedGallery + ' gallery photo(s). Original AppDeploy records are still preserved.'
-      );
-    } catch (e) {
-      setNotice((e as { response?: { data?: { error?: string } } }).response?.data?.error ||
-        (e instanceof Error ? e.message : 'Firebase migration failed. Original records were kept.'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const migrateCloudinaryImages = async () => {
-    setBusy(true); setNotice('Migrating existing product and gallery photos to Cloudinary. Please keep this page open.');
-    try {
-      const result = await adminApi.post('/api/admin/migrate-cloudinary');
-      const summary = result.data || {};
-      await refreshProducts();
-      await loadGallery(true);
-      await loadGallery(false);
-      setNotice(`Migration finished: ${summary.imagesMoved || 0} image(s) moved to Cloudinary. ${summary.failedCount || 0} issue(s).`);
-    } catch (e) {
-      setNotice((e as { response?: { data?: { error?: string } } }).response?.data?.error || 'Image migration failed. Your original images have been kept.');
-    } finally { setBusy(false); }
-  };
   const changePhoto = (step: number) => setActivePhoto((current) => current ? { ...allPhotos[(current.index + step + allPhotos.length) % allPhotos.length], index: (current.index + step + allPhotos.length) % allPhotos.length } : null);
   const signIn = async (event: FormEvent) => {
     event.preventDefault(); setAuthLoading(true); setNotice('');
@@ -386,29 +404,20 @@ function App() {
       const email = username.trim().toLowerCase();
       if (email !== ADMIN_EMAIL) throw new Error('Use trapifyapparel@gmail.com for the Trapify admin account.');
       if (!password) throw new Error('Enter your password to continue.');
-      const credential = await signInWithEmailAndPassword(firebaseAuth, email, password);
-      if (credential.user.email?.toLowerCase() !== ADMIN_EMAIL) {
-        await firebaseSignOut(firebaseAuth);
-        throw new Error('This account is not authorised to manage Trapify Apparel.');
-      }
-      if (!credential.user.emailVerified) {
-        await sendEmailVerification(credential.user);
-        await firebaseSignOut(firebaseAuth);
-        throw new Error('Please verify your email first. A verification email has been sent to trapifyapparel@gmail.com.');
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      if (data.user?.email?.toLowerCase() !== ADMIN_EMAIL || !data.user.email_confirmed_at) {
+        await supabase.auth.signOut();
+        throw new Error('This account is not authorised or its email is not verified.');
       }
       setPassword('');
-      setAdminSession(credential.user.email);
+      setAdminSession(data.user.email);
       setNotice('You are signed in to Trapify Apparel.');
     } catch (e) {
-      const code = (e as { code?: string }).code;
-      const friendly = code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found'
+      const message = e instanceof Error ? e.message : 'Could not sign in. Please try again.';
+      setNotice(message.toLowerCase().includes('invalid login credentials')
         ? 'The email or password is incorrect. Check your details or use Forgot password.'
-        : code === 'auth/operation-not-allowed'
-          ? 'Enable Email/Password sign-in in Firebase Authentication settings, then try again.'
-          : code === 'auth/too-many-requests'
-            ? 'Too many attempts. Please wait and try again.'
-            : e instanceof Error ? e.message : 'Could not sign in. Please try again.';
-      setNotice(friendly);
+        : message);
     } finally { setAuthLoading(false); }
   };
   const resetPassword = async () => {
@@ -416,20 +425,36 @@ function App() {
     try {
       const email = username.trim().toLowerCase();
       if (email !== ADMIN_EMAIL) throw new Error('Use trapifyapparel@gmail.com for the Trapify admin account.');
-      await sendPasswordResetEmail(firebaseAuth, email);
-      setNotice('A secure password reset link has been sent to trapifyapparel@gmail.com. Open it to set a new password.');
+      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: getRecoveryRedirectUrl() });
+      if (error) throw error;
+      setNotice('A secure password reset link has been sent to trapifyapparel@gmail.com.');
     } catch (e) {
-      const code = (e as { code?: string }).code;
-      const friendly = code === 'auth/operation-not-allowed'
-        ? 'Enable Email/Password sign-in in Firebase Authentication settings first.'
-        : code === 'auth/too-many-requests'
-          ? 'Too many requests. Please wait and try again.'
-          : e instanceof Error ? e.message : 'Could not send the password reset email.';
-      setNotice(friendly);
+      setNotice(e instanceof Error ? e.message : 'Could not send the password reset email.');
+    } finally { setAuthLoading(false); }
+  };
+  const updateAdminPassword = async (event: FormEvent) => {
+    event.preventDefault();
+    setNotice('');
+    if (newPassword.length < 8) { setNotice('Choose a password with at least 8 characters.'); return; }
+    if (newPassword !== confirmNewPassword) { setNotice('The new passwords do not match.'); return; }
+    setAuthLoading(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      await supabase.auth.signOut();
+      setRecoveryMode(false);
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setPassword('');
+      setAdminSession('');
+      window.history.replaceState({}, '', '/admin-login');
+      setNotice('Your admin password has been updated. Sign in with your new password.');
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'Could not update your password. Please reopen the reset link and try again.');
     } finally { setAuthLoading(false); }
   };
   const signOut = async () => {
-    try { await firebaseSignOut(firebaseAuth); } catch { /* The Firebase session will be cleared on the next sign-in. */ }
+    try { await supabase.auth.signOut(); } catch { /* The session will expire safely. */ }
     setAdminSession('');
     setNotice('You have signed out.');
   };
@@ -448,7 +473,7 @@ function App() {
           reader.readAsDataURL(file);
         });
         const response = await adminApi.post('/api/admin/uploads', { filename: file.name, contentType: file.type, base64 });
-        additions.push(response.data.path);
+        additions.push(response.data.url);
       }
       setDraft((d) => ({ ...d, images: [...d.images, ...additions] }));
       setNotice(`${additions.length} photo(s) uploaded.`);
@@ -465,7 +490,7 @@ function App() {
       else await adminApi.post('/api/admin/products', payload);
       setNotice(editing ? 'Product updated.' : 'Product created.');
       setFormOpen(false); await refreshProducts();
-      const updated = await adminApi.get('/api/admin/products'); setProducts(updated.data.products || []);
+      const updated = await adminApi.get('/api/admin/products'); setProducts((updated.data.products || []).map(normalizeAdminProduct));
     } catch { setNotice('Could not save the product. Please check your sign-in and try again.'); }
     finally { setBusy(false); }
   };
@@ -477,7 +502,7 @@ function App() {
     finally { setBusy(false); }
   };
 
-  if (checkoutPage) return <main className="site-shell checkout-page-shell"><header className="topbar checkout-page-topbar"><a className="brand" href="/" aria-label="Trapify Apparel home"><img src="/resources/trapify-logo.png" alt="Trapify logo" /><span className="brand-wordmark"><strong>TRAPIFY</strong><b>APPAREL</b></span></a><a className="admin-back" href="/">← Back to store</a></header><section className="checkout-page"><div className="checkout-page-heading"><p className="eyebrow"><span /> TRAPIFY / SECURE ORDER</p><h1>YOUR<br /><em>ORDER.</em></h1><p>Choose your fit and delivery details below, then pay securely through Paystack Live Mode.</p></div>{paymentVerifying ? <section className="checkout-page-success"><p className="category-kicker">TRAPIFY / PAYMENT CHECK</p><h2>Verifying payment…</h2><p>Please wait while we confirm your Paystack transaction securely.</p></section> : checkoutResult ? <section className="checkout-page-success"><span className="checkout-success-mark">✓</span><p className="category-kicker">THANK YOU FOR SHOPPING TRAPIFY</p><h2>Payment confirmed.</h2><p>Your Paystack Live Mode payment has been verified and your order is saved.</p><p className="checkout-notification-status">{notificationMessage}</p><div className="checkout-reference"><small>ORDER REFERENCE</small><strong>{checkoutResult.orderReference}</strong></div><div className="checkout-order-summary"><div><span>Order subtotal</span><strong>GH₵ {checkoutResult.subtotal.toFixed(2)}</strong></div><small>Payment status: {checkoutResult.paymentStatus}. Your payment was processed securely through Paystack Live Mode.</small></div><button className="add-cart-button" type="button" onClick={() => { window.history.pushState({}, '', '/'); setCheckoutPage(false); setCheckoutResult(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Continue shopping</button></section> : cart.length ? <form className="checkout-page-form" onSubmit={submitCheckout}><section className="checkout-page-items"><div className="checkout-page-section-heading"><span>01 / YOUR ITEMS</span><strong>{cartCount} item(s)</strong></div>{cart.map((item) => { const sizes = STANDARD_SIZES; const currentProduct = products.find((product) => product.id === item.productId); const colours = currentProduct ? currentProduct.colours : (item.colours || []); return <article className="checkout-page-item" key={item.key}><img src={item.image} alt={item.name} /><div className="checkout-page-item-details"><h3>{item.name}</h3><strong>GH₵ {(item.price * item.quantity).toFixed(2)}</strong><div className="checkout-page-variants">{sizes.length > 0 && <label>Size<select name={'size-' + item.key} value={item.size} required onChange={(event) => setCart((items) => items.map((entry) => entry.key === item.key ? { ...entry, size: event.target.value } : entry))}><option value="">Choose size</option>{sizes.map((size) => <option key={size} value={size}>{STANDARD_SIZE_LABELS[size] || size}</option>)}</select></label>}{colours.length > 0 && <label>Colour<select name={'colour-' + item.key} value={item.colour} required onChange={(event) => setCart((items) => items.map((entry) => entry.key === item.key ? { ...entry, colour: event.target.value } : entry))}><option value="">Choose colour</option>{colours.map((colour) => <option key={colour} value={colour}>{colour}</option>)}</select></label>}</div><div className="cart-quantity"><button type="button" onClick={() => changeCartQuantity(item.key, -1)} aria-label={'Decrease ' + item.name + ' quantity'}><Minus size={13} /></button><span>{item.quantity}</span><button type="button" onClick={() => changeCartQuantity(item.key, 1)} aria-label={'Increase ' + item.name + ' quantity'}><Plus size={13} /></button><button type="button" className="cart-remove" onClick={() => removeCartItem(item.key)}>Remove</button></div></div></article>})}<div className="checkout-page-total"><span>Order subtotal</span><strong>GH₵ {cartSubtotal.toFixed(2)}</strong></div></section><section className="checkout-page-customer"><div className="checkout-page-section-heading"><span>02 / CUSTOMER & DELIVERY</span></div><label>Full name<input name="customerName" autoComplete="name" required maxLength={100} placeholder="Your full name" /></label><label>Phone number<input name="phone" type="tel" autoComplete="tel" required maxLength={24} placeholder="+233 ..." /></label><label>Email address <small>Required for Paystack</small><input name="email" type="email" autoComplete="email" required maxLength={160} placeholder="you@example.com" /></label><label>Region<select name="region" required defaultValue=""><option value="" disabled>Select your region</option>{['Ahafo','Ashanti','Bono','Bono East','Central','Eastern','Greater Accra','North East','Northern','Oti','Savannah','Upper East','Upper West','Volta','Western','Western North'].map((region) => <option key={region}>{region}</option>)}</select></label><label>Town / city<input name="city" autoComplete="address-level2" required maxLength={100} placeholder="e.g. Accra" /></label><label>Delivery address<input name="address" autoComplete="street-address" required maxLength={500} placeholder="House number, street, area or landmark" /></label><label>Delivery instructions <small>Optional</small><textarea name="instructions" rows={3} maxLength={500} placeholder="Any directions to help us find you" /></label><div className="checkout-page-total"><span>Total before delivery</span><strong>GH₵ {cartSubtotal.toFixed(2)}</strong></div>{notice && <p className="checkout-payment-error" role="alert">{notice}</p>}<p className="checkout-page-payment-note">Delivery fee will be confirmed separately. Pay securely through Paystack Live Mode. Your payment will be charged in Ghana cedis (GHS).</p><button className="add-cart-button" type="submit" disabled={checkoutBusy}>{checkoutBusy ? 'Preparing secure payment…' : 'Continue to Paystack'}</button></section></form> : <div className="checkout-page-empty"><ShoppingBag size={34} /><h2>Your cart is empty.</h2><p>Choose a product from the collection to start your order.</p><a className="button button-red" href="/#products">Explore products <ArrowUpRight size={16} /></a></div>}</section><footer className="footer"><a className="footer-brand" href="/"><img src="/resources/trapify-logo.png" alt="" /><span className="brand-wordmark"><strong>TRAPIFY</strong><b>APPAREL</b></span></a><span>TRAPIFY / ORDER DESK</span><a href="/">BACK TO STORE</a></footer></main>;
+  if (checkoutPage) return <main className="site-shell checkout-page-shell"><header className="topbar checkout-page-topbar"><a className="brand" href="/" aria-label="Trapify Apparel home"><img src="/resources/trapify-logo.png" alt="Trapify logo" /><span className="brand-wordmark"><strong>TRAPIFY</strong><b>APPAREL</b></span></a><a className="admin-back" href="/">← Back to store</a></header><section className="checkout-page"><div className="checkout-page-heading"><p className="eyebrow"><span /> TRAPIFY / SECURE ORDER</p><h1>YOUR<br /><em>ORDER.</em></h1><p>Choose your fit and delivery details below, then pay securely through Paystack Live Mode.</p></div>{paymentVerifying ? <section className="checkout-page-success"><p className="category-kicker">TRAPIFY / PAYMENT CHECK</p><h2>Verifying payment…</h2><p>Please wait while we confirm your Paystack transaction securely.</p></section> : checkoutResult ? <section className="checkout-page-success"><span className="checkout-success-mark">✓</span><p className="category-kicker">THANK YOU FOR SHOPPING TRAPIFY</p><h2>Payment confirmed.</h2><p>Your Paystack Live Mode payment has been verified and your order is saved.</p><p className="checkout-notification-status">{notificationMessage}</p><div className="checkout-reference"><small>ORDER REFERENCE</small><strong>{checkoutResult.orderReference}</strong></div><div className="checkout-reference"><small>PAYSTACK PAYMENT REFERENCE</small><strong>{checkoutResult.paymentReference}</strong></div><div className="checkout-order-summary"><div><span>Order subtotal</span><strong>GH₵ {checkoutResult.subtotal.toFixed(2)}</strong></div><small>Payment status: {checkoutResult.paymentStatus}. Your payment was processed securely through Paystack Live Mode.</small></div><button className="add-cart-button" type="button" onClick={() => { window.history.pushState({}, '', '/'); setCheckoutPage(false); setCheckoutResult(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Continue shopping</button></section> : cart.length ? <form className="checkout-page-form" onSubmit={submitCheckout}><section className="checkout-page-items"><div className="checkout-page-section-heading"><span>01 / YOUR ITEMS</span><strong>{cartCount} item(s)</strong></div>{cart.map((item) => { const sizes = STANDARD_SIZES; const currentProduct = products.find((product) => product.id === item.productId); const colours = currentProduct ? currentProduct.colours : (item.colours || []); return <article className="checkout-page-item" key={item.key}><img src={item.image} alt={item.name} /><div className="checkout-page-item-details"><h3>{item.name}</h3><strong>GH₵ {(item.price * item.quantity).toFixed(2)}</strong><div className="checkout-page-variants">{sizes.length > 0 && <label>Size<select name={'size-' + item.key} value={item.size} required onChange={(event) => setCart((items) => items.map((entry) => entry.key === item.key ? { ...entry, size: event.target.value } : entry))}><option value="">Choose size</option>{sizes.map((size) => <option key={size} value={size}>{STANDARD_SIZE_LABELS[size] || size}</option>)}</select></label>}{colours.length > 0 && <label>Colour<select name={'colour-' + item.key} value={item.colour} required onChange={(event) => setCart((items) => items.map((entry) => entry.key === item.key ? { ...entry, colour: event.target.value } : entry))}><option value="">Choose colour</option>{colours.map((colour) => <option key={colour} value={colour}>{colour}</option>)}</select></label>}</div><div className="cart-quantity"><button type="button" onClick={() => changeCartQuantity(item.key, -1)} aria-label={'Decrease ' + item.name + ' quantity'}><Minus size={13} /></button><span>{item.quantity}</span><button type="button" onClick={() => changeCartQuantity(item.key, 1)} aria-label={'Increase ' + item.name + ' quantity'}><Plus size={13} /></button><button type="button" className="cart-remove" onClick={() => removeCartItem(item.key)}>Remove</button></div></div></article>})}<div className="checkout-page-total"><span>Order subtotal</span><strong>GH₵ {cartSubtotal.toFixed(2)}</strong></div></section><section className="checkout-page-customer"><div className="checkout-page-section-heading"><span>02 / CUSTOMER & DELIVERY</span></div><label>Full name<input name="customerName" autoComplete="name" required maxLength={100} placeholder="Your full name" /></label><label>Phone number<input name="phone" type="tel" autoComplete="tel" required maxLength={24} placeholder="+233 ..." /></label><label>Email address <small>Required for Paystack</small><input name="email" type="email" autoComplete="email" required maxLength={160} placeholder="you@example.com" /></label><label>Region<select name="region" required defaultValue=""><option value="" disabled>Select your region</option>{['Ahafo','Ashanti','Bono','Bono East','Central','Eastern','Greater Accra','North East','Northern','Oti','Savannah','Upper East','Upper West','Volta','Western','Western North'].map((region) => <option key={region}>{region}</option>)}</select></label><label>Town / city<input name="city" autoComplete="address-level2" required maxLength={100} placeholder="e.g. Accra" /></label><label>Delivery address<input name="address" autoComplete="street-address" required maxLength={500} placeholder="House number, street, area or landmark" /></label><label>Delivery instructions <small>Optional</small><textarea name="instructions" rows={3} maxLength={500} placeholder="Any directions to help us find you" /></label><div className="checkout-page-total"><span>Total before delivery</span><strong>GH₵ {cartSubtotal.toFixed(2)}</strong></div>{notice && <p className="checkout-payment-error" role="alert">{notice}</p>}<p className="checkout-page-payment-note">Delivery fee will be confirmed separately. Pay securely through Paystack Live Mode. Your payment will be charged in Ghana cedis (GHS).</p><button className="add-cart-button" type="submit" disabled={checkoutBusy}>{checkoutBusy ? 'Preparing secure payment…' : 'Continue to Paystack'}</button></section></form> : <div className="checkout-page-empty"><ShoppingBag size={34} /><h2>Your cart is empty.</h2><p>Choose a product from the collection to start your order.</p><a className="button button-red" href="/#products">Explore products <ArrowUpRight size={16} /></a></div>}</section><footer className="footer"><a className="footer-brand" href="/"><img src="/resources/trapify-logo.png" alt="" /><span className="brand-wordmark"><strong>TRAPIFY</strong><b>APPAREL</b></span></a><span>TRAPIFY / ORDER DESK</span><a href="/">BACK TO STORE</a></footer></main>;
 
   if (window.location.pathname.replace(/\/+$/, '') === '/order-status') return <main className="site-shell"><header className="topbar order-status-topbar"><a className="brand" href="/" aria-label="Trapify Apparel home"><img src="/resources/trapify-logo.png" alt="Trapify logo" /><span className="brand-wordmark"><strong>TRAPIFY</strong><b>APPAREL</b></span></a><a className="admin-back" href="/">← Back to website</a></header><section className="order-lookup-section"><div className="order-lookup-inner"><div className="order-lookup-heading"><p className="eyebrow"><span /> TRAPIFY / ORDER DESK</p><h2>CHECK YOUR<br /><em>ORDER STATUS.</em></h2><p>Enter either your checkout phone number or your order reference. You do not need both.</p></div><form className="order-lookup-form" onSubmit={lookupCustomerOrder}><label>Phone number <small>Optional — use this OR the reference below</small><input type="tel" autoComplete="tel" value={orderLookupPhone} onChange={(e) => setOrderLookupPhone(e.target.value)} placeholder="e.g. 024 123 4567" maxLength={24} /></label><label>Order reference <small>Optional — use this OR your phone number</small><input type="text" value={orderLookupReference} onChange={(e) => setOrderLookupReference(e.target.value.toUpperCase())} placeholder="TRP-XXXXXXXX" maxLength={12} /></label><button className="add-cart-button" type="submit" disabled={orderLookupBusy}>{orderLookupBusy ? 'Checking order…' : 'Check order status'}</button>{orderLookupError && <p className="order-lookup-error" role="alert">{orderLookupError}</p>}</form>{orderLookupResult.map((order) => <article className="order-lookup-result" key={order.id}><div className="order-lookup-result-head"><div><small>ORDER REFERENCE</small><strong>{order.orderReference}</strong></div><span>{order.orderStatus}</span></div><div className="order-lookup-meta"><span>Placed {new Date(order.createdAt).toLocaleString()}</span><span>Payment: {order.paymentStatus}</span></div><div className="customer-order-progress"><strong>{order.orderStatus}</strong><p>{ORDER_STATUS_MESSAGES[order.orderStatus] || 'Your order status has been updated by Trapify.'}</p><div className="customer-order-steps">{ORDER_STATUS_OPTIONS.map((status) => <span key={status} className={ORDER_STATUS_OPTIONS.indexOf(order.orderStatus) >= ORDER_STATUS_OPTIONS.indexOf(status) ? 'is-complete' : ''}>{status}</span>)}</div></div><div className="order-lookup-lines">{order.items.map((item, index) => <div key={order.id + '-' + index}><span>{item.name} × {item.quantity}{item.size ? ' · ' + item.size : ''}{item.colour ? ' · ' + item.colour : ''}</span><strong>GH₵ {Number(item.lineTotal || 0).toFixed(2)}</strong></div>)}</div><div className="order-lookup-total"><span>Order total</span><strong>GH₵ {Number(order.subtotal || 0).toFixed(2)}</strong></div><p className="order-lookup-delivery">Delivery destination: {order.delivery.city}, {order.delivery.region}</p></article>)}</div></section><footer className="footer"><a className="footer-brand" href="/"><img src="/resources/trapify-logo.png" alt="" /><span className="brand-wordmark"><strong>TRAPIFY</strong><b>APPAREL</b></span></a><span>ORDER STATUS · CUSTOMER PORTAL</span><a href="/">BACK TO STORE</a></footer></main>;
 
@@ -485,14 +510,15 @@ function App() {
     <header className="admin-top"><a className="brand" href="/" aria-label="Trapify Apparel home"><img src="/resources/trapify-logo.png" alt="Trapify logo" /><span className="brand-wordmark"><strong>TRAPIFY</strong><b>APPAREL</b></span></a><a className="admin-back" href="/">← Back to website</a></header>
     <section className="admin-panel">
       <p className="eyebrow"><span /> PRIVATE STORE MANAGEMENT</p><h1 className="admin-title">PRODUCT<br /><em>CONTROL.</em></h1>
-      {!adminSession ? <form className="admin-login" onSubmit={signIn}><ShieldCheck size={35} /><h2>Admin sign-in</h2><p>Sign in with your authorised Trapify email and password.</p><label>Admin email<input type="email" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required /></label><label>Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label><button className="button button-red" type="submit" disabled={authLoading}>{authLoading ? 'Signing in…' : 'Sign in'} <ArrowUpRight size={17} /></button><button className="admin-reset-password" type="button" onClick={() => void resetPassword()} disabled={authLoading}>Forgot password? Send a reset link</button><small>Only the authorised Trapify admin account can access store management.</small></form>
+      {recoveryMode ? <form className="admin-login" onSubmit={updateAdminPassword}><ShieldCheck size={35} /><h2>Set a new password</h2><p>Create a new password for the authorised Trapify admin account.</p><label>New password<input type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required /></label><label>Confirm new password<input type="password" autoComplete="new-password" minLength={8} value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} required /></label><button className="button button-red" type="submit" disabled={authLoading}>{authLoading ? 'Updating password…' : 'Save new password'} <ArrowUpRight size={17} /></button><small>Use at least 8 characters. Your existing admin account and orders will remain unchanged.</small></form>
+      : !adminSession ? <form className="admin-login" onSubmit={signIn}><ShieldCheck size={35} /><h2>Admin sign-in</h2><p>Sign in with your authorised Trapify email and password.</p><label>Admin email<input type="email" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required /></label><label>Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label><button className="button button-red" type="submit" disabled={authLoading}>{authLoading ? 'Signing in…' : 'Sign in'} <ArrowUpRight size={17} /></button><button className="admin-reset-password" type="button" onClick={() => void resetPassword()} disabled={authLoading}>Forgot password? Send a reset link</button><small>Only the authorised Trapify admin account can access store management.</small></form>
       : <><div className="admin-toolbar admin-account-toolbar"><div><span className="admin-section-kicker">TRAPIFY / STORE DESK</span><h2>Store overview</h2><p>Manage your products, customer purchases and gallery from one place.</p></div><div className="admin-account-actions"><button className="admin-reset-password" type="button" onClick={() => void resetPassword()} disabled={authLoading}>Change password</button><button className="admin-logout" onClick={signOut}><LogOut size={16} /> Sign out</button></div></div><nav className="admin-section-nav" aria-label="Private store management sections"><a href="#admin-catalogue"><span>01</span> Product catalogue</a><a href="#admin-orders"><span>02</span> Customer orders</a><a href="#admin-gallery"><span>03</span> Gallery management</a><a href="#admin-add-gallery"><span>04</span> Add new gallery photos</a></nav><section className="admin-catalogue-section" id="admin-catalogue"><div className="admin-toolbar"><div><span className="admin-section-kicker">01 / INVENTORY</span><h2>Product catalogue</h2><p>Add collection slots, upload front/back photos, and set your prices in Ghana cedis (GH₵).</p></div><button className="button button-red" onClick={startNew}><Plus size={17} /> Add product</button></div></section>
-      <section className="admin-orders-manager" id="admin-orders"><div className="admin-toolbar"><div><span className="admin-section-kicker">02 / SALES</span><h2>Customer orders</h2><p>Tap an order to view the full customer and delivery details. You can delete mistaken orders from inside.</p></div><button className="admin-reset-password" type="button" onClick={() => void loadOrders()}>Refresh orders</button></div>{orders.length ? <div className="admin-order-list">{orders.map((order) => { const expanded = expandedOrderId === order.id; return <article className={expanded ? 'admin-order-card is-expanded' : 'admin-order-card'} key={order.id}><button className="admin-order-summary" type="button" aria-expanded={expanded} onClick={() => setExpandedOrderId((current) => current === order.id ? null : order.id)}><span className="admin-order-summary-main"><strong>{order.orderReference}</strong><small>{order.customer.name} · {new Date(order.createdAt).toLocaleDateString()}</small></span><span className="admin-order-summary-meta"><b>{order.orderStatus}</b><small>GH₵ {Number(order.subtotal || 0).toFixed(2)}</small></span><span className="admin-order-expand">{expanded ? '−' : '+'}</span></button>{expanded && <div className="admin-order-details"><div className="admin-order-heading"><div><strong>Order details</strong><small>{new Date(order.createdAt).toLocaleString()}</small></div><span>{order.orderStatus} · {order.paymentStatus}</span></div><div className="admin-order-customer"><strong>{order.customer.name}</strong><span>{order.customer.phone}{order.customer.email ? ' · ' + order.customer.email : ''}</span><span>{order.delivery.city}, {order.delivery.region}</span><p>{order.delivery.address}</p>{order.delivery.instructions && <small>Delivery note: {order.delivery.instructions}</small>}</div><div className="admin-order-lines">{order.items.map((item, index) => <div key={order.id + '-' + index}><span>{item.name} × {item.quantity}{item.size ? ' · ' + item.size : ''}{item.colour ? ' · ' + item.colour : ''}</span><strong>GH₵ {Number(item.lineTotal || 0).toFixed(2)}</strong></div>)}</div><div className="admin-order-total"><span>Order subtotal</span><strong>GH₵ {Number(order.subtotal || 0).toFixed(2)}</strong></div><div className="admin-order-status-editor"><label>Update order status<select value={orderStatusDrafts[order.id] || order.orderStatus || 'Received'} onChange={(event) => setOrderStatusDrafts((current) => ({ ...current, [order.id]: event.target.value }))}>{ORDER_STATUS_OPTIONS.map((status) => <option key={status} value={status}>{status}</option>)}</select></label><button className="admin-order-status-save" type="button" onClick={() => void updateOrderStatus(order)} disabled={updatingOrderId === order.id || (orderStatusDrafts[order.id] || order.orderStatus) === order.orderStatus}>{updatingOrderId === order.id ? 'Saving status…' : 'Save status'}</button><small>Customers can see this update on the Order Status page using their phone number and order reference.</small></div><div className="admin-order-actions"><small>Deleting removes this order from the customer order list and lookup.</small><button className="admin-order-delete" type="button" onClick={() => void deleteOrder(order)} disabled={deletingOrderId === order.id}>{deletingOrderId === order.id ? 'Deleting…' : <><Trash2 size={15} /> Delete order</>}</button></div></div>}</article>; })}</div> : <div className="empty-state"><Package size={28} /><h3>No customer orders yet</h3><p>New guest checkouts will appear here after customers submit their delivery details.</p></div>}</section>
+      <section className="admin-orders-manager" id="admin-orders"><div className="admin-toolbar"><div><span className="admin-section-kicker">02 / SALES</span><h2>Customer orders</h2><p>Tap an order to view the full customer and delivery details. You can delete mistaken orders from inside.</p></div><button className="admin-reset-password" type="button" onClick={() => void loadOrders()}>Refresh orders</button></div>{orders.length ? <div className="admin-order-list">{orders.map((order) => { const expanded = expandedOrderId === order.id; return <article className={expanded ? 'admin-order-card is-expanded' : 'admin-order-card'} key={order.id}><button className="admin-order-summary" type="button" aria-expanded={expanded} onClick={() => setExpandedOrderId((current) => current === order.id ? null : order.id)}><span className="admin-order-summary-main"><strong>{order.orderReference}</strong><small>{order.customer.name} · {new Date(order.createdAt).toLocaleDateString()}</small></span><span className="admin-order-summary-meta"><b>{order.orderStatus}</b><small>GH₵ {Number(order.subtotal || 0).toFixed(2)}</small></span><span className="admin-order-expand">{expanded ? '−' : '+'}</span></button>{expanded && <div className="admin-order-details"><div className="admin-order-heading"><div><strong>Order details</strong><small>{new Date(order.createdAt).toLocaleString()}</small></div><span>{order.orderStatus} · {order.paymentStatus}</span></div><div className="admin-order-references"><div><small>ORDER REFERENCE</small><strong>{order.orderReference || 'Not available'}</strong></div><div><small>PAYSTACK PAYMENT REFERENCE</small><strong>{order.paymentReference || 'Not available'}</strong></div></div><div className="admin-order-customer"><strong>{order.customer.name}</strong><span>{order.customer.phone}{order.customer.email ? ' · ' + order.customer.email : ''}</span><span>{order.delivery.city}, {order.delivery.region}</span><p>{order.delivery.address}</p>{order.delivery.instructions && <small>Delivery note: {order.delivery.instructions}</small>}</div><div className="admin-order-lines">{order.items.map((item, index) => <div key={order.id + '-' + index}><span>{item.name} × {item.quantity}{item.size ? ' · ' + item.size : ''}{item.colour ? ' · ' + item.colour : ''}</span><strong>GH₵ {Number(item.lineTotal || 0).toFixed(2)}</strong></div>)}</div><div className="admin-order-total"><span>Order subtotal</span><strong>GH₵ {Number(order.subtotal || 0).toFixed(2)}</strong></div><div className="admin-order-status-editor"><label>Update order status<select value={orderStatusDrafts[order.id] || order.orderStatus || 'Received'} onChange={(event) => setOrderStatusDrafts((current) => ({ ...current, [order.id]: event.target.value }))}>{ORDER_STATUS_OPTIONS.map((status) => <option key={status} value={status}>{status}</option>)}</select></label><button className="admin-order-status-save" type="button" onClick={() => void updateOrderStatus(order)} disabled={updatingOrderId === order.id || (orderStatusDrafts[order.id] || order.orderStatus) === order.orderStatus}>{updatingOrderId === order.id ? 'Saving status…' : 'Save status'}</button><small>Customers can see this update on the Order Status page using their phone number and order reference.</small></div><div className="admin-order-actions"><small>Deleting removes this order from the customer order list and lookup.</small><button className="admin-order-delete" type="button" onClick={() => void deleteOrder(order)} disabled={deletingOrderId === order.id}>{deletingOrderId === order.id ? 'Deleting…' : <><Trash2 size={15} /> Delete order</>}</button></div></div>}</article>; })}</div> : <div className="empty-state"><Package size={28} /><h3>No customer orders yet</h3><p>New guest checkouts will appear here after customers submit their delivery details.</p></div>}</section>
       
-      <section className="admin-gallery-manager" id="admin-gallery"><div className="admin-toolbar"><div><span className="admin-section-kicker">03 / LOOKBOOK</span><h2>Gallery management</h2><p>Review, replace or remove photos currently displayed in the public Lookbook.</p><div className="admin-gallery-tools"><button className="admin-reset-password" type="button" onClick={() => void migrateFirebaseRecords()} disabled={busy || gallerySaving}>{busy ? 'Working…' : 'Copy records to Firebase'}</button><button className="admin-reset-password" type="button" onClick={() => void migrateCloudinaryImages()} disabled={busy || gallerySaving}>{busy ? 'Migrating photos…' : 'Move existing photos to Cloudinary'}</button></div></div></div></section><section className="admin-add-gallery-section" id="admin-add-gallery"><div className="admin-toolbar"><div><span className="admin-section-kicker">04 / NEW UPLOAD</span><h2>Add new gallery photos</h2><p>Choose an image to publish it to the Trapify Lookbook.</p></div></div><div className="product-form-wrap gallery-form-wrap"><form className="product-form gallery-slot-form" onSubmit={(e) => { e.preventDefault(); void saveGallerySlot(); }}><label className="upload-box"><Upload size={20} /> {galleryFile ? galleryFile.name : 'Choose gallery photo'}<input id="gallery-photo-upload" type="file" accept="image/*" onChange={(e) => setGalleryFile(e.target.files?.[0] || null)} /></label><button className="button button-red" type="submit" disabled={gallerySaving}><Plus size={16} /> {gallerySaving ? 'Saving…' : 'Add gallery photo'}</button></form></div></section><section className="admin-gallery-list-section" aria-label="Current gallery photos"><div className="admin-product-list admin-gallery-list">{galleryPhotos.map((photo) => <article className="admin-product admin-gallery-row" key={photo.id || photo.src}><img src={photo.imageUrl || photo.src} alt="" /><div className="admin-product-info"><strong>New gallery photo</strong><span>{photo.title}</span></div>{photo.id && <label className="admin-icon-action" title="Replace photo" aria-label="Replace photo"><Upload size={16} /><input type="file" accept="image/*" disabled={gallerySaving} onChange={(e) => { const file = e.currentTarget.files?.[0] || null; e.currentTarget.value = ''; void replaceGalleryPhoto(photo, file); }} /></label>}{photo.id && <button className="gallery-delete-button" type="button" aria-label={'Delete ' + photo.title} onClick={() => void deleteGallerySlot(photo)} disabled={gallerySaving}><Trash2 size={15} /></button>}</article>)}{!galleryPhotos.length && <div className="empty-state"><Package size={30} /><h3>No gallery photos yet</h3><p>Add your first gallery slot above to publish it to the Lookbook.</p></div>}</div></section>
-      <section className="admin-catalogue-inventory" aria-label="Product catalogue inventory">{adminLoading ? <p>Loading products…</p> : <div className="admin-product-list">{products.map((p) => <article className="admin-product" key={p.id}><img src={p.imageUrls?.[0] || '/resources/trapify-logo.png'} alt={p.name} /><div className="admin-product-info"><strong>{p.name}</strong><span>{p.category} · {p.stockStatus}</span><small>{p.images?.length || 0} photo(s) · GH₵ {(p.price ?? 0).toFixed(2)} · Sizes: {p.sizes.join(', ') || 'Not set'} · Colours: {p.colours.join(', ') || 'Not set'}</small></div><button aria-label={`Edit ${p.name}`} onClick={() => startEdit(p)}><Pencil size={17} /></button><button aria-label={`Delete ${p.name}`} onClick={() => void deleteProduct(p)} disabled={busy}><Trash2 size={17} /></button></article>)}
+      <section className="admin-gallery-manager" id="admin-gallery"><div className="admin-toolbar"><div><span className="admin-section-kicker">03 / LOOKBOOK</span><h2>Gallery management</h2><p>Review, replace or remove photos currently displayed in the public Lookbook.</p></div></div></section><section className="admin-add-gallery-section" id="admin-add-gallery"><div className="admin-toolbar"><div><span className="admin-section-kicker">04 / NEW UPLOAD</span><h2>Add new gallery photos</h2><p>Choose an image to publish it to the Trapify Lookbook.</p></div></div><div className="product-form-wrap gallery-form-wrap"><form className="product-form gallery-slot-form" onSubmit={(e) => { e.preventDefault(); void saveGallerySlot(); }}><label className="upload-box"><Upload size={20} /> {galleryFile ? galleryFile.name : 'Choose gallery photo'}<input id="gallery-photo-upload" type="file" accept="image/*" onChange={(e) => setGalleryFile(e.target.files?.[0] || null)} /></label><button className="button button-red" type="submit" disabled={gallerySaving}><Plus size={16} /> {gallerySaving ? 'Saving…' : 'Add gallery photo'}</button></form></div></section><section className="admin-gallery-list-section" aria-label="Current gallery photos"><div className="admin-product-list admin-gallery-list">{galleryPhotos.map((photo) => <article className="admin-product admin-gallery-row" key={photo.id || photo.src}><img src={photo.imageUrl || photo.src} alt="" /><div className="admin-product-info"><strong>New gallery photo</strong><span>{photo.title}</span></div>{photo.id && <label className="admin-icon-action" title="Replace photo" aria-label="Replace photo"><Upload size={16} /><input type="file" accept="image/*" disabled={gallerySaving} onChange={(e) => { const file = e.currentTarget.files?.[0] || null; e.currentTarget.value = ''; void replaceGalleryPhoto(photo, file); }} /></label>}{photo.id && <button className="gallery-delete-button" type="button" aria-label={'Delete ' + photo.title} onClick={() => void deleteGallerySlot(photo)} disabled={gallerySaving}><Trash2 size={15} /></button>}</article>)}{!galleryPhotos.length && <div className="empty-state"><Package size={30} /><h3>No gallery photos yet</h3><p>Add your first gallery slot above to publish it to the Lookbook.</p></div>}</div></section>
+      <section className="admin-catalogue-inventory" aria-label="Product catalogue inventory">{adminLoading ? <p>Loading products…</p> : <div className="admin-product-list">{products.map((p) => <article className="admin-product" key={p.id}><img src={p.imageUrls?.[0] || p.images?.[0] || '/resources/trapify-logo.png'} alt={p.name} /><div className="admin-product-info"><strong>{p.name}</strong><span>{p.category} · {p.stockStatus}</span><small>{p.images?.length || 0} photo(s) · GH₵ {(p.price ?? 0).toFixed(2)} · Sizes: {p.sizes.join(', ') || 'Not set'} · Colours: {p.colours.join(', ') || 'Not set'}</small></div><button aria-label={`Edit ${p.name}`} onClick={() => startEdit(p)}><Pencil size={17} /></button><button aria-label={`Delete ${p.name}`} onClick={() => void deleteProduct(p)} disabled={busy}><Trash2 size={17} /></button></article>)}
       {!products.length && <div className="empty-state"><Package size={30} /><h3>No products yet</h3><p>Create your first product to publish it to the public catalogue.</p></div>}</div>}
-      {formOpen && <div className="product-form-wrap"><form className="product-form" onSubmit={saveProduct}><div className="form-heading"><h2>{editing ? 'Edit product' : 'New product'}</h2><button type="button" onClick={() => setFormOpen(false)} aria-label="Close form"><X /></button></div><label>Product name<input required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label><label>Collection / slot name<input required list="product-categories" value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} /><datalist id="product-categories"><option value="TRAPIFY LADIES BASIC TOP" /><option value="TRAPIFY SZN TANK TOP" /><option value="TRAPIFY TRAP SZN TEES" /><option value="TRAPIFY CAP" /><option value="TRAPIFY FIT" /></datalist><small>Choose a collection or type a new name to add another slot.</small></label><label>Description<textarea rows={3} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></label><label>Sizes <small>Checkout offers Small through 3XL</small><input placeholder="S, M, L, XL, XXL, XXXL" value={draft.sizes} onChange={(e) => setDraft({ ...draft, sizes: e.target.value })} /></label><label>Colours <small>Checkout offers all 7 standard colours</small><input placeholder="White, Black, Red, Blue, Green, Orange, Brown" value={draft.colours} onChange={(e) => setDraft({ ...draft, colours: e.target.value })} /></label><label>Price (Ghana cedis, GH₵)<input type="number" min="0" step="0.01" required value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} placeholder="e.g. 120.00" /></label><label>Stock status<select value={draft.stockStatus} onChange={(e) => setDraft({ ...draft, stockStatus: e.target.value as Product['stockStatus'] })}><option>In stock</option><option>Out of stock</option><option>Coming soon</option></select></label><label className="upload-box"><Upload size={20} /> Add product photos — front and back for tops/tees; one photo for caps/fits<input type="file" accept="image/*" multiple onChange={(e) => void uploadPhotos(e.target.files)} /></label><div className="upload-preview">{draft.images.map((path, i) => <div key={path}><img src={editing?.imageUrls?.[i] || ''} alt={`Product photo ${i + 1}`} /><span>Photo {i + 1}</span><button type="button" onClick={() => setDraft((d) => ({ ...d, images: d.images.filter((x) => x !== path) }))}>Remove</button></div>)}</div><p className="no-price-note">Prices are saved in GH₵ and shown on the public product cards. Upload two photos for front/back views where needed.</p><button className="button button-red" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Create product'} <ArrowUpRight size={17} /></button></form></div>}
+      {formOpen && <div className="product-form-wrap"><form className="product-form" onSubmit={saveProduct}><div className="form-heading"><h2>{editing ? 'Edit product' : 'New product'}</h2><button type="button" onClick={() => setFormOpen(false)} aria-label="Close form"><X /></button></div><label>Product name<input required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label><label>Collection / slot name<input required list="product-categories" value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} /><datalist id="product-categories"><option value="TRAPIFY LADIES BASIC TOP" /><option value="TRAPIFY SZN TANK TOP" /><option value="TRAPIFY TRAP SZN TEES" /><option value="TRAPIFY CAP" /><option value="TRAPIFY FIT" /></datalist><small>Choose a collection or type a new name to add another slot.</small></label><label>Description<textarea rows={3} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></label><label>Sizes <small>Checkout offers Small through 3XL</small><input placeholder="S, M, L, XL, XXL, XXXL" value={draft.sizes} onChange={(e) => setDraft({ ...draft, sizes: e.target.value })} /></label><label>Colours <small>Checkout offers all 7 standard colours</small><input placeholder="White, Black, Red, Blue, Green, Orange, Brown" value={draft.colours} onChange={(e) => setDraft({ ...draft, colours: e.target.value })} /></label><label>Price (Ghana cedis, GH₵)<input type="number" min="0" step="0.01" required value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} placeholder="e.g. 120.00" /></label><label>Stock status<select value={draft.stockStatus} onChange={(e) => setDraft({ ...draft, stockStatus: e.target.value as Product['stockStatus'] })}><option>In stock</option><option>Out of stock</option></select></label><label className="upload-box"><Upload size={20} /> Add product photos — front and back for tops/tees; one photo for caps/fits<input type="file" accept="image/*" multiple onChange={(e) => void uploadPhotos(e.target.files)} /></label><div className="upload-preview">{draft.images.map((path, i) => <div key={path}><img src={path} alt={`Product photo ${i + 1}`} /><span>Photo {i + 1}</span><button type="button" onClick={() => setDraft((d) => ({ ...d, images: d.images.filter((x) => x !== path) }))}>Remove</button></div>)}</div><p className="no-price-note">Prices are saved in GH₵ and shown on the public product cards. Upload two photos for front/back views where needed.</p><button className="button button-red" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Create product'} <ArrowUpRight size={17} /></button></form></div>}
       </section>
       </>}
       {notice && <p className="notice" role="status">{notice}</p>}
@@ -505,10 +531,10 @@ function App() {
     <section className="catalogue-section" id="products"><div className="catalogue-heading"><div><p className="eyebrow"><span /> SHOP THE COLLECTION</p><h2>THE<br /><em>PRODUCTS.</em></h2></div><p>Find your next fit.</p></div>{catalogueLoading ? <p className="catalogue-state">Loading the collection…</p> : products.length ? <div className="catalogue-grid">{products.map((p) => { const photoCount = p.imageUrls?.length || 0; const selectedPhoto = Math.min(productPhotoIndex[p.id] || 0, Math.max(photoCount - 1, 0)); const photoSrc = p.imageUrls?.[selectedPhoto] || '/resources/trapify-logo.png'; const movePhoto = (direction: number) => setProductPhotoIndex((current) => ({ ...current, [p.id]: photoCount ? (selectedPhoto + direction + photoCount) % photoCount : 0 })); return <article className="catalogue-card" key={p.id}><div className="catalogue-image" onClick={() => photoCount > 0 && setProductLightbox({ productId: p.id, index: selectedPhoto })} onTouchStart={(event) => { productTouchStart.current[p.id] = event.touches[0]?.clientX ?? 0; }} onTouchEnd={(event) => { const start = productTouchStart.current[p.id]; const end = event.changedTouches[0]?.clientX ?? start; const distance = end - start; if (photoCount > 1 && Math.abs(distance) > 35) movePhoto(distance < 0 ? 1 : -1); delete productTouchStart.current[p.id]; }}><img src={photoSrc} alt={`${p.name} product view ${selectedPhoto + 1} of ${Math.max(photoCount, 1)}. Tap to view full image`} loading="lazy" />{photoCount > 1 && <><button className="catalogue-image-arrow catalogue-image-prev" type="button" aria-label={`Previous ${p.name} photo`} onClick={() => movePhoto(-1)}><ChevronLeft size={19} /></button><button className="catalogue-image-arrow catalogue-image-next" type="button" aria-label={`Next ${p.name} photo`} onClick={() => movePhoto(1)}><ChevronRight size={19} /></button><div className="catalogue-image-dots" aria-label={`Photo ${selectedPhoto + 1} of ${photoCount}`}>{p.imageUrls?.map((_, index) => <button key={index} type="button" className={index === selectedPhoto ? 'active' : ''} aria-label={`Show photo ${index + 1} of ${p.name}`} aria-pressed={index === selectedPhoto} onClick={() => setProductPhotoIndex((current) => ({ ...current, [p.id]: index }))} />)}</div></>}</div><div className="catalogue-card-copy"><h3>{p.name}</h3><strong className="catalogue-price">GH₵ {(p.price ?? 0).toFixed(2)}</strong><button className="add-cart-button" type="button" disabled={p.stockStatus !== 'In stock'} onClick={() => addToCart(p)}><ShoppingBag size={16} /> {p.stockStatus === 'In stock' ? 'Add to cart' : p.stockStatus}</button></div></article>; })}</div> : <div className="catalogue-state"><Package size={30} /><h3>New drops coming soon.</h3><p>We’re preparing the collection. Follow Trapify on Instagram for updates.</p><a className="button button-red" href={instagram} target="_blank" rel="noreferrer">Follow Trapify <ArrowUpRight size={16} /></a></div>}</section>
 
     {cartOpen && <div className="cart-overlay" role="presentation" onClick={() => { setCartOpen(false); setCheckoutOpen(false); setCheckoutResult(null); }}><aside className="cart-drawer checkout-drawer" role="dialog" aria-modal="true" aria-label="Your shopping cart and checkout" onClick={(event) => event.stopPropagation()}><div className="cart-drawer-head"><div><span className="category-kicker">TRAPIFY / YOUR ORDER</span><h2>{checkoutResult ? 'ORDER ' : checkoutOpen ? 'DELIVERY ' : 'YOUR '}<em>{checkoutResult ? 'RECEIVED.' : checkoutOpen ? 'DETAILS.' : 'CART.'}</em></h2></div><button type="button" className="cart-close" onClick={() => { setCartOpen(false); setCheckoutOpen(false); setCheckoutResult(null); }} aria-label="Close cart"><X /></button></div>
-      {checkoutResult ? <div className="checkout-success"><span className="checkout-success-mark">✓</span><p className="category-kicker">THANK YOU FOR SHOPPING TRAPIFY</p><h3>Your order is in.</h3><p>We have saved your order details. Our team will contact you to confirm delivery and arrange payment.</p><p className="checkout-notification-status">{notificationMessage}</p><div className="checkout-reference"><small>ORDER REFERENCE</small><strong>{checkoutResult.orderReference}</strong></div><div className="cart-summary"><div><span>Order subtotal</span><strong>GH₵ {checkoutResult.subtotal.toFixed(2)}</strong></div><small>Payment status: {checkoutResult.paymentStatus}. Your payment was processed securely through Paystack Live Mode.</small></div><button className="add-cart-button" type="button" onClick={() => { setCartOpen(false); setCheckoutResult(null); }}>Continue shopping</button></div>
+      {checkoutResult ? <div className="checkout-success"><span className="checkout-success-mark">✓</span><p className="category-kicker">THANK YOU FOR SHOPPING TRAPIFY</p><h3>Your order is in.</h3><p>We have saved your order details. Our team will contact you to confirm delivery and arrange payment.</p><p className="checkout-notification-status">{notificationMessage}</p><div className="checkout-reference"><small>ORDER REFERENCE</small><strong>{checkoutResult.orderReference}</strong></div><div className="checkout-reference"><small>PAYSTACK PAYMENT REFERENCE</small><strong>{checkoutResult.paymentReference}</strong></div><div className="cart-summary"><div><span>Order subtotal</span><strong>GH₵ {checkoutResult.subtotal.toFixed(2)}</strong></div><small>Payment status: {checkoutResult.paymentStatus}. Your payment was processed securely through Paystack Live Mode.</small></div><button className="add-cart-button" type="button" onClick={() => { setCartOpen(false); setCheckoutResult(null); }}>Continue shopping</button></div>
       : checkoutOpen ? <form className="checkout-form" onSubmit={submitCheckout}><p className="checkout-intro">Enter your details and where you would like your order delivered. Trapify will contact you to confirm delivery and payment.</p><label>Full name<input name="customerName" autoComplete="name" required maxLength={100} placeholder="Your full name" /></label><label>Phone number<input name="phone" type="tel" autoComplete="tel" required maxLength={24} placeholder="+233 ..." /></label><label>Email address <small>Required for Paystack</small><input name="email" type="email" autoComplete="email" required maxLength={160} placeholder="you@example.com" /></label><label>Region<select name="region" required defaultValue=""><option value="" disabled>Select your region</option>{['Ahafo','Ashanti','Bono','Bono East','Central','Eastern','Greater Accra','North East','Northern','Oti','Savannah','Upper East','Upper West','Volta','Western','Western North'].map((region) => <option key={region}>{region}</option>)}</select></label><label>Town / city<input name="city" autoComplete="address-level2" required maxLength={100} placeholder="e.g. Accra" /></label><label>Delivery address<input name="address" autoComplete="street-address" required maxLength={500} placeholder="House number, street, area or landmark" /></label><label>Delivery instructions <small>Optional</small><textarea name="instructions" rows={2} maxLength={500} placeholder="Any directions to help us find you" /></label><div className="checkout-order-summary"><div><span>{cartCount} item(s)</span><strong>GH₵ {cartSubtotal.toFixed(2)}</strong></div><small>Delivery fee will be confirmed separately. Payment is not collected on this website yet.</small></div><button className="add-cart-button" type="submit" disabled={checkoutBusy}>{checkoutBusy ? 'Submitting your order…' : 'Place order'}</button><button className="cart-continue" type="button" onClick={() => setCheckoutOpen(false)} disabled={checkoutBusy}>Back to cart</button></form>
       : cart.length ? <><div className="cart-items">{cart.map((item) => <article className="cart-item" key={item.key}><img src={item.image} alt={item.name} /><div className="cart-item-info"><strong>{item.name}</strong>{(item.size || item.colour) && <small>{[item.size && `Size: ${item.size}`, item.colour && `Colour: ${item.colour}`].filter(Boolean).join(' · ')}</small>}<b>GH₵ {(item.price * item.quantity).toFixed(2)}</b><div className="cart-quantity"><button type="button" onClick={() => changeCartQuantity(item.key, -1)} aria-label={`Decrease ${item.name} quantity`}><Minus size={13} /></button><span>{item.quantity}</span><button type="button" onClick={() => changeCartQuantity(item.key, 1)} aria-label={`Increase ${item.name} quantity`}><Plus size={13} /></button><button type="button" className="cart-remove" onClick={() => removeCartItem(item.key)}>Remove</button></div></div></article>)}</div><div className="cart-summary"><div><span>Subtotal</span><strong>GH₵ {cartSubtotal.toFixed(2)}</strong></div><small>Delivery fees are confirmed separately.</small><button className="add-cart-button" type="button" onClick={() => { setCartOpen(false); window.history.pushState({}, '', '/checkout'); setCheckoutPage(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Continue to checkout</button><button className="cart-continue" type="button" onClick={() => setCartOpen(false)}>Continue shopping</button></div></> : <div className="cart-empty"><ShoppingBag size={36} /><h3>Your cart is empty.</h3><p>Find a fit and add it to your bag.</p><button className="add-cart-button" type="button" onClick={() => { setCartOpen(false); document.getElementById('products')?.scrollIntoView({ behavior: 'smooth' }); }}>Explore products</button></div>}</aside></div>}
-    <section className="lookbook-section" id="lookbook"><div className="lookbook-heading"><div><p className="eyebrow"><span /> THE TRAPIFY ARCHIVE</p><h2>THE<br /><em>LOOKBOOK.</em></h2></div><p>Explore each collection. Tap any photo to open the full image, then swipe through the complete look.</p></div><div className="lookbook-video-wrap"><div className="lookbook-video-heading"><span className="category-kicker">TRAPIFY / MOTION</span><span className="lookbook-video-label">BEHIND THE LOOK</span></div><video ref={lookbookVideoRef} className="lookbook-video" src="/resources/trapify-lookbook-video.mp4" autoPlay muted={!lookbookSoundOn} loop playsInline controls preload="metadata" aria-label="Trapify Apparel Lookbook video" onClick={() => { setLookbookSoundOn((enabled) => !enabled); void lookbookVideoRef.current?.play().catch(() => undefined); }}>Your browser does not support HTML video.</video></div><section className="lookbook-category gallery-category" aria-labelledby="gallery-title"><div className="category-heading"><div><span className="category-kicker">01 / THE COLLECTION</span><h3 id="gallery-title">TRAPIFY APPAREL GALLERY</h3></div></div><div className="lookbook-grid category-grid gallery-grid">{galleryPhotos.map((photo, index) => <button type="button" className="lookbook-card photo-tile" key={photo.src} onClick={() => openPhoto({ ...photo, index })} aria-label={`Open full photo: ${photo.title}`}><img src={photo.src} alt={photo.title} loading="lazy" /><span className="photo-number">GALLERY / 0{index + 1}</span></button>)}</div></section><a className="lookbook-follow" href={instagram} target="_blank" rel="noreferrer">SEE MORE ON INSTAGRAM <ArrowUpRight size={17} /></a></section>
+    <section className="lookbook-section" id="lookbook"><div className="lookbook-heading"><div><p className="eyebrow"><span /> THE TRAPIFY ARCHIVE</p><h2>THE<br /><em>LOOKBOOK.</em></h2></div><p>Explore each collection. Tap any photo to open the full image, then swipe through the complete look.</p></div><div className="lookbook-video-wrap"><div className="lookbook-video-heading"><span className="category-kicker">TRAPIFY / MOTION</span><span className="lookbook-video-label">BEHIND THE LOOK</span></div><video ref={lookbookVideoRef} className="lookbook-video" src="/resources/trapify-lookbook-video.mp4" autoPlay muted={!lookbookSoundOn} loop playsInline controls preload="metadata" aria-label="Trapify Apparel Lookbook video" onClick={() => { setLookbookSoundOn((enabled) => !enabled); void lookbookVideoRef.current?.play().catch(() => undefined); }}>Your browser does not support HTML video.</video></div><section className="lookbook-category gallery-category" aria-labelledby="gallery-title"><div className="category-heading"><div><span className="category-kicker">01 / THE COLLECTION</span><h3 id="gallery-title">TRAPIFY APPAREL GALLERY</h3></div></div><div className="lookbook-grid category-grid gallery-grid">{galleryPhotos.map((photo, index) => <button type="button" className="lookbook-card photo-tile" key={photo.src} onClick={() => openPhoto(photo)} aria-label={`Open full photo: ${photo.title}`}><img src={photo.src} alt={photo.title} loading="lazy" /><span className="photo-number">GALLERY / 0{index + 1}</span></button>)}</div></section><a className="lookbook-follow" href={instagram} target="_blank" rel="noreferrer">SEE MORE ON INSTAGRAM <ArrowUpRight size={17} /></a></section>
     {productLightbox && selectedLightboxProduct && productLightboxPhotos.length > 0 && <div className="photo-lightbox product-photo-lightbox" role="dialog" aria-modal="true" aria-label={`Full-size ${selectedLightboxProduct.name} product photo viewer`} onClick={() => setProductLightbox(null)} onTouchStart={(event) => { productLightboxTouchStart.current = event.touches[0]?.clientX ?? null; }} onTouchEnd={(event) => { const start = productLightboxTouchStart.current; const end = event.changedTouches[0]?.clientX ?? start; if (start !== null && end !== null && Math.abs(end - start) > 45) moveProductLightbox(end < start ? 1 : -1); productLightboxTouchStart.current = null; }}><button type="button" className="lightbox-close" aria-label="Close product photo viewer" onClick={() => setProductLightbox(null)}><X size={24} /></button>{productLightboxPhotos.length > 1 && <button type="button" className="lightbox-nav lightbox-prev" aria-label="Previous product photo" onClick={(event) => { event.stopPropagation(); moveProductLightbox(-1); }}><ChevronLeft size={30} /></button>}<figure className="lightbox-figure product-lightbox-figure" onClick={(event) => event.stopPropagation()}><img src={productLightboxPhotos[productLightbox.index]} alt={`${selectedLightboxProduct.name} full-size photo ${productLightbox.index + 1}`} /><figcaption><span>TRAPIFY / PRODUCT VIEW</span><strong>{selectedLightboxProduct.name}</strong><small>{productLightbox.index + 1} / {productLightboxPhotos.length}</small></figcaption>{productLightboxPhotos.length > 1 && <div className="product-lightbox-thumbnails" aria-label="All product photos">{productLightboxPhotos.map((src, index) => <button key={`${src}-${index}`} type="button" className={index === productLightbox.index ? 'active' : ''} aria-label={`View product photo ${index + 1}`} aria-pressed={index === productLightbox.index} onClick={() => setProductLightbox((current) => current ? { ...current, index } : null)}><img src={src} alt="" /></button>)}</div>}</figure>{productLightboxPhotos.length > 1 && <button type="button" className="lightbox-nav lightbox-next" aria-label="Next product photo" onClick={(event) => { event.stopPropagation(); moveProductLightbox(1); }}><ChevronRight size={30} /></button>}</div>}
     {activePhoto && <div className="photo-lightbox" role="dialog" aria-modal="true" aria-label="Full-size Trapify photo viewer" onClick={() => setActivePhoto(null)}><button type="button" className="lightbox-close" aria-label="Close photo viewer" onClick={() => setActivePhoto(null)}><X size={24} /></button><button type="button" className="lightbox-nav lightbox-prev" aria-label="Previous photo" onClick={(event) => { event.stopPropagation(); changePhoto(-1); }}><ChevronLeft size={30} /></button><figure className="lightbox-figure" onClick={(event) => event.stopPropagation()}><img src={activePhoto.src} alt={activePhoto.title} /><figcaption><span>{activePhoto.category}</span><strong>{activePhoto.title}</strong><small>{activePhoto.index + 1} / {allPhotos.length}</small></figcaption></figure><button type="button" className="lightbox-nav lightbox-next" aria-label="Next photo" onClick={(event) => { event.stopPropagation(); changePhoto(1); }}><ChevronRight size={30} /></button></div>}
     <section className="statement" id="story"><div className="statement-mark animated-logo-mark" aria-label="Animated Trapify logo"><img className="orbit-logo-image" src="/resources/trapify-orbit-logo.png" alt="Trapify red brush logo" /></div><div className="statement-copy"><p className="eyebrow dark-eyebrow">THE TRAPIFY VIBE LINE</p><h2>TRAP SMART,<br /><em>LIVE BIGGER.</em></h2><p>TRAPIFY ISN’T JUST CLOTHING. IT’S A SYMBOL OF THE GRIND. A BADGE OF SURVIVAL. A STATEMENT THAT NO MATTER WHERE YOU COME FROM, YOU CAN LIVE BIGGER, DREAM BIGGER, AND ACHIEVE BIGGER.</p><a className="underlined-link" href={tiktok} target="_blank" rel="noreferrer">Follow the movement <ArrowUpRight size={17} /></a></div><div className="statement-note">THE GRIND.<br />THE SURVIVAL.<br />THE STATEMENT.</div></section>
