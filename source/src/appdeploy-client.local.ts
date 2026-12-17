@@ -36,7 +36,7 @@ export const api = {
   get: (url: string) => request('GET', url),
   post: (url: string, body?: unknown) => request('POST', url, body),
   put: (url: string, body?: unknown) => request('PUT', url, body),
-  delete: (url: string) => request('DELETE', url),
+  delete: (url: string, options?: { data?: unknown }) => request('DELETE', url, options?.data),
 };
 
 const LOCAL_AUTH_KEY = 'trapify-local-auth-email';

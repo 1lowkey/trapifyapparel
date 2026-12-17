@@ -1,43 +1,100 @@
 [
   {
-    "name": "Browse collection products with GH cedi prices and multiple photos",
+    "name": "Shopper manually browses product photos",
     "sanity": true,
-    "viewport": "desktop",
-    "covers": ["public product catalogue", "GH₵ prices", "multiple product photos", "WhatsApp enquiry"],
-    "description": "Visitors can view product pricing and enquire about products.",
-    "steps": ["Open Products", "Inspect a product with a price and photos", "Open its WhatsApp enquiry link"],
-    "expected": "Product prices are labelled GH₵, product images are visible, and WhatsApp enquiry works."
-  },
-  {
-    "name": "Admin creates a collection slot with front and back images and price",
-    "viewport": "desktop",
-    "covers": ["admin authentication", "collection slot creation", "front and back photo upload", "GH₵ price management", "database persistence"],
-    "description": "The authorized admin can add a named collection slot with multiple photos and a cedi price.",
-    "steps": ["Sign in as trapifyapparel@gmail.com", "Add a product and choose a Trapify collection name", "Upload front and back images", "Enter a price in GH₵ and save"],
-    "expected": "The new slot, photos, and price are saved and displayed in the public collection."
-  },
-  {
-    "name": "Admin adds a new custom collection slot",
-    "viewport": "desktop",
-    "covers": ["custom collection names", "additional slots", "product editing"],
-    "description": "The admin can type a new collection name to add more slots beyond the predefined categories.",
-    "steps": ["Open Add product", "Type a new collection name", "Complete required fields and save"],
-    "expected": "The custom collection product appears in the admin list and public catalogue."
-  },
-  {
-    "name": "Delete a product slot with confirmation",
-    "viewport": "desktop",
-    "covers": ["product deletion", "delete confirmation", "catalogue refresh"],
-    "description": "Deleting a product removes it from the public collection after confirmation.",
-    "steps": ["Choose a product in Admin", "Delete it and confirm", "Refresh the public catalogue"],
-    "expected": "The deleted product no longer appears in the admin or public collection."
-  },
-  {
-    "name": "Use collection management on mobile",
     "viewport": "mobile",
-    "covers": ["responsive admin dashboard", "mobile photo uploads", "mobile catalogue"],
-    "description": "The new product form and collection cards remain usable on mobile.",
-    "steps": ["Open the site on a mobile viewport", "Open Admin and sign in", "Inspect the category, price and multiple-photo fields"],
-    "expected": "The controls fit the screen and can be used without horizontal overflow."
+    "covers": [
+      "manual product photo navigation with swipe gestures",
+      "manual product photo navigation with arrow and dot controls",
+      "no automatic product image rotation",
+      "product card displays price and Add to cart"
+    ],
+    "description": "Verifies product images remain still until the shopper uses a swipe, arrow or dot control, with no timed rotation.",
+    "steps": [
+      "Open the public storefront and scroll to Product Collection",
+      "Observe a product with multiple uploaded photos without touching it",
+      "Swipe the image to the next view, then use an arrow or dot to move between views"
+    ],
+    "expected": "The image does not change on its own. A swipe, arrow or dot changes the selected photo naturally, and the product card retains its name, price and Add to cart action."
+  },
+  {
+    "name": "Add to cart opens checkout with product-specific variants and live payment",
+    "viewport": "desktop",
+    "covers": [
+      "add to cart navigates to standalone checkout route",
+      "six standard sizes",
+      "product-specific saved colour options in checkout",
+      "case-insensitive colour availability validation",
+      "required customer email and delivery details",
+      "Paystack Live Mode transaction initialization",
+      "server-side amount and reference verification before marking an order paid"
+    ],
+    "description": "A shopper selects product variants, enters customer and delivery details, completes a Paystack live transaction and returns to a verified order confirmation.",
+    "steps": [
+      "Open the storefront and choose an in-stock product",
+      "Tap Add to cart and confirm the colour choices match the selected product's saved catalogue colours",
+      "Choose a listed colour and size",
+      "Enter name, phone, email, region, city and delivery address",
+      "Submit the order and confirm the browser redirects to Paystack Live Mode",
+      "Complete a successful Paystack live transaction and return to the checkout page"
+    ],
+    "expected": "Checkout offers the six standard sizes and only the colours saved for each selected product. Colour matching ignores case and surrounding whitespace while still rejecting colours that are not in that product's catalogue. It uses live credentials only, and the order is marked Paid only after the backend verifies the successful GHS amount and transaction reference."
+  },
+  {
+    "name": "Customer can review and edit cart quantities before checkout",
+    "viewport": "mobile",
+    "covers": [
+      "cart quantity adjustment",
+      "remove cart item",
+      "checkout route from cart drawer"
+    ],
+    "description": "A shopper can adjust or remove items in the cart and proceed to the same standalone checkout page.",
+    "steps": [
+      "Add a product to the cart",
+      "Open Cart from the storefront navigation",
+      "Change the item quantity or remove it",
+      "Continue to checkout"
+    ],
+    "expected": "The cart subtotal updates correctly and Continue to checkout opens /checkout with the remaining cart items."
+  },
+  {
+    "name": "Customers can look up orders using either phone number or reference",
+    "viewport": "mobile",
+    "covers": [
+      "customer order lookup by phone number alone",
+      "customer order lookup by order reference alone",
+      "multiple order history results for phone lookup",
+      "customer-visible order progress",
+      "delivered confirmation shown to customer"
+    ],
+    "description": "A customer can enter either the checkout phone number or one order reference, without being required to provide both, and can view matching order statuses.",
+    "steps": [
+      "Open /order-status",
+      "Enter only the checkout phone number and submit; review the matching order history",
+      "Clear the phone field, enter only a valid order reference and submit",
+      "Review the matching order status and delivery progress"
+    ],
+    "expected": "Phone-only lookup returns the customer's matching orders in newest-first order; reference-only lookup returns the matching order. Both show the latest status and progress through Received, Processing, On the way and Delivered."
+  },
+  {
+    "name": "Admin can update order status and delete an order with confirmation",
+    "viewport": "desktop",
+    "covers": [
+      "compact collapsed admin order list",
+      "expand order to view customer and delivery details",
+      "Firebase-authenticated order status update",
+      "customer-visible order status persistence",
+      "Firebase-authenticated order deletion",
+      "destructive action confirmation"
+    ],
+    "description": "An authorised admin can update an order's delivery status, which is saved for customer lookup, and can delete a mistaken order only after confirming.",
+    "steps": [
+      "Sign in at /admin-login with the authorised admin account",
+      "Open Customer orders and expand an order",
+      "Change the status to On the way and save it",
+      "Refresh the orders list and confirm the status remains On the way",
+      "Choose Delete order and cancel the browser confirmation; verify the order remains"
+    ],
+    "expected": "The updated status is saved in Firebase and appears in the admin list and customer lookup. Cancelling deletion keeps the order."
   }
 ]

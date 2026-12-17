@@ -5,10 +5,10 @@
 // `tsc`, so this declaration never interferes with deploys.
 declare module '@appdeploy/client' {
   export const api: {
-    get: (url: string) => Promise<{ data: Record<string, unknown> & never }>;
-    post: (url: string, body?: unknown) => Promise<{ data: Record<string, unknown> & never }>;
-    put: (url: string, body?: unknown) => Promise<{ data: Record<string, unknown> & never }>;
-    delete: (url: string) => Promise<{ data: Record<string, unknown> & never }>;
+    get: (url: string) => Promise<{ data: any }>;
+    post: (url: string, body?: unknown) => Promise<{ data: any }>;
+    put: (url: string, body?: unknown) => Promise<{ data: any }>;
+    delete: (url: string, options?: { data?: unknown }) => Promise<{ data: any }>;
   };
   export const auth: {
     isSignedIn: () => boolean;
