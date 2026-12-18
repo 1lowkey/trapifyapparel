@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://www.trapifyapparel.com/</loc>
+    <lastmod>2026-12-18</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <image:image><image:loc>https://www.trapifyapparel.com/og-image.jpg</image:loc></image:image>
+    <image:image><image:loc>https://www.trapifyapparel.com/resources/trapify-gallery-1.jpeg</image:loc></image:image>
+    <image:image><image:loc>https://www.trapifyapparel.com/resources/trapify-gallery-2.jpeg</image:loc></image:image>
+    <image:image><image:loc>https://www.trapifyapparel.com/resources/trapify-gallery-3.jpeg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://www.trapifyapparel.com/order-status</loc>
+    <lastmod>2026-12-18</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.4</priority>
+  </url>
+</urlset>
