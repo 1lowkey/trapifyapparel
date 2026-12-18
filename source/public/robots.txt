@@ -1,0 +1,11 @@
+# Trapify Apparel – https://www.trapifyapparel.com
+# All crawlers, including search engines and AI assistants (Googlebot, Bingbot,
+# ClaudeBot, GPTBot, PerplexityBot, etc.), may read the public store.
+# Private admin and checkout pages are excluded.
+
+User-agent: *
+Allow: /
+Disallow: /admin-login
+Disallow: /checkout
+
+Sitemap: https://www.trapifyapparel.com/sitemap.xml
